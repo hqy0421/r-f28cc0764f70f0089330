@@ -16,28 +16,33 @@ type Finding struct {
 }
 
 type Integrity struct {
-	Sequence     uint64    `json:"sequence"`
-	NoticeCount  int       `json:"notices"`
-	VersionCount int       `json:"versions"`
-	Amendments   int       `json:"amendments"`
-	UnknownLinks []Finding `json:"unknown_links"`
-	Problems     []Finding `json:"problems"`
+	Sequence        uint64    `json:"sequence"`
+	NoticeCount     int       `json:"notices"`
+	VersionCount    int       `json:"versions"`
+	Amendments      int       `json:"amendments"`
+	RetractionCount int       `json:"retractions"`
+	UnknownLinks    []Finding `json:"unknown_links"`
+	Problems        []Finding `json:"problems"`
 }
 
 type scanState struct {
-	report   Integrity
-	notices  map[string]bool
-	versions map[string]VersionLocation
-	clauses  map[string]bool
+	report      Integrity
+	notices     map[string]bool
+	versions    map[string]VersionLocation
+	clauses     map[string]bool
+	corrections map[RetractionKey]CorrectionLocation
+	retractions map[RetractionKey]bool
 }
 
 func Inspect(s Snapshot) Integrity {
 	state := scanState{
 		report: Integrity{Sequence: s.Sequence, NoticeCount: len(s.Entries),
 			UnknownLinks: []Finding{}, Problems: []Finding{}},
-		notices:  make(map[string]bool),
-		versions: make(map[string]VersionLocation),
-		clauses:  make(map[string]bool),
+		notices:     make(map[string]bool),
+		versions:    make(map[string]VersionLocation),
+		clauses:     make(map[string]bool),
+		corrections: make(map[RetractionKey]CorrectionLocation),
+		retractions: make(map[RetractionKey]bool),
 	}
 	for _, entry := range s.Entries {
 		for _, version := range entry.Notice.Versions {
@@ -74,6 +79,9 @@ func (s *scanState) notice(index int, entry model.Entry) {
 	seen := make(map[string]bool)
 	for _, correction := range n.Corrections {
 		s.report.Amendments++
+		s.corrections[keyFor(n.ID, correction)] = CorrectionLocation{
+			Correction: correction, Notice: n.ID, Published: n.Published, Sequence: entry.Sequence,
+		}
 		if seen[correction.Target] {
 			s.problem(entry, "correction", correction.Target, "notice corrects the same version twice")
 		}
@@ -87,6 +95,32 @@ func (s *scanState) notice(index int, entry model.Entry) {
 			(source.Version.EndsBefore != "" && correction.AppliesOn >= source.Version.EndsBefore) {
 			s.problem(entry, "correction", correction.Target, "effective correction date falls outside the cited version")
 		}
+	}
+	seenRetractions := make(map[RetractionKey]bool)
+	for _, retraction := range n.Retractions {
+		s.report.RetractionCount++
+		if err := retraction.Validate(); err != nil {
+			s.problem(entry, "retraction", n.ID, err.Error())
+			continue
+		}
+		key := keyOf(retraction)
+		if seenRetractions[key] {
+			s.problem(entry, "retraction", retraction.Notice, "notice withdraws the same correction twice")
+		}
+		seenRetractions[key] = true
+		correction, known := s.corrections[key]
+		if !known {
+			s.problem(entry, "retraction", retraction.Notice,
+				fmt.Sprintf("no correction of %q from %q in notice %q", retraction.Target, retraction.Source, retraction.Notice))
+			continue
+		}
+		if correction.Published > n.Published {
+			s.problem(entry, "retraction", retraction.Notice, "withdrawal is dated before the correction it withdraws")
+		}
+		if s.retractions[key] {
+			s.problem(entry, "retraction", retraction.Notice, "correction was already withdrawn")
+		}
+		s.retractions[key] = true
 	}
 }
 

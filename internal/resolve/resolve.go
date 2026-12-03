@@ -116,12 +116,31 @@ func evidence(entry model.Entry) Evidence {
 }
 
 func applyCorrection(snapshot ledger.Snapshot, q model.Query, result *Result) {
+	// Withdrawals are matched by the correction's full identity so that a
+	// retraction can never silence a sibling erratum carried in the same
+	// gazette, nor an independent correction of another version.
+	withdrawn := make(map[ledger.RetractionKey]bool)
+	for _, entry := range snapshot.Entries {
+		if entry.Notice.Published > q.Known {
+			continue
+		}
+		for _, retraction := range entry.Notice.Retractions {
+			withdrawn[ledger.RetractionKey{
+				Notice: retraction.Notice, Target: retraction.Target, Source: retraction.Source,
+			}] = true
+		}
+	}
 	for _, entry := range snapshot.Entries {
 		if entry.Notice.Published > q.Known {
 			continue
 		}
 		for _, correction := range entry.Notice.Corrections {
 			if correction.Target != result.Version || correction.AppliesOn > q.On {
+				continue
+			}
+			if withdrawn[ledger.RetractionKey{
+				Notice: entry.Notice.ID, Target: correction.Target, Source: correction.Source,
+			}] {
 				continue
 			}
 			if current := result.Correction; current != nil && entry.Notice.Published < current.Published {

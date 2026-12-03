@@ -25,6 +25,9 @@ type CorrectionDecision struct {
 	Published model.Day `json:"published"`
 	Sequence  uint64    `json:"sequence"`
 	Decision  string    `json:"decision"`
+	// Retracted cites the withdrawal that hides this erratum as of the
+	// query's public-knowledge deadline; absent means it is still in force.
+	Retracted *Evidence `json:"retracted,omitempty"`
 }
 
 type Explanation struct {
@@ -71,7 +74,15 @@ func Explain(s ledger.Snapshot, query model.Query) (Explanation, error) {
 			if correction.Published > query.Known {
 				continue
 			}
-			out.Corrections = append(out.Corrections, explainCorrection(correction, chosen, query))
+			decision := explainCorrection(correction, chosen, query)
+			if retraction, ok := catalog.Retracted(correction); ok && retraction.Published <= query.Known {
+				evidence := Evidence{retraction.Notice, retraction.Published, retraction.Sequence}
+				decision.Retracted = &evidence
+				if decision.Decision == "not-selected" {
+					decision.Decision = "retracted"
+				}
+			}
+			out.Corrections = append(out.Corrections, decision)
 		}
 	}
 	slices.SortFunc(out.Corrections, func(a, b CorrectionDecision) int {
@@ -133,5 +144,8 @@ func explainCorrection(row ledger.CorrectionLocation, chosen Result, q model.Que
 	case chosen.Correction != nil && chosen.Correction.Sequence == row.Sequence:
 		reason = "selected"
 	}
-	return CorrectionDecision{row.Notice, correction.Target, correction.AppliesOn, row.Published, row.Sequence, reason}
+	return CorrectionDecision{
+		Notice: row.Notice, Version: correction.Target, AppliesOn: correction.AppliesOn,
+		Published: row.Published, Sequence: row.Sequence, Decision: reason,
+	}
 }

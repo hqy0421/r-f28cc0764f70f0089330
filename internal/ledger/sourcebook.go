@@ -13,6 +13,7 @@ type SourceBreakdown struct {
 	Predecessors []VersionLocation    `json:"predecessors"`
 	Successors   []VersionLocation    `json:"successors"`
 	Errata       []CorrectionLocation `json:"errata"`
+	Retractions  []RetractionLocation `json:"retractions"`
 	CitedSources []VersionLocation    `json:"cited_sources"`
 }
 
@@ -30,7 +31,7 @@ func (c GazetteCatalog) Sourcebook(id string, by model.Day) (SourceBreakdown, bo
 	out := SourceBreakdown{
 		Sequence: c.sequence, Notice: entry,
 		Predecessors: []VersionLocation{}, Successors: []VersionLocation{},
-		Errata: []CorrectionLocation{}, CitedSources: []VersionLocation{},
+		Errata: []CorrectionLocation{}, Retractions: []RetractionLocation{}, CitedSources: []VersionLocation{},
 	}
 	authored := map[string]bool{}
 	prior := map[string]VersionLocation{}
@@ -49,6 +50,11 @@ func (c GazetteCatalog) Sourcebook(id string, by model.Day) (SourceBreakdown, bo
 	for _, correction := range entry.Notice.Corrections {
 		if source, ok := c.Version(correction.Target); ok && publishedBy(source.Published, by) {
 			cited[source.Version.ID] = source
+		}
+		for _, retraction := range c.Retractions(keyFor(id, correction)) {
+			if publishedBy(retraction.Published, by) {
+				out.Retractions = append(out.Retractions, retraction)
+			}
 		}
 	}
 	for _, source := range c.versions {
@@ -71,6 +77,10 @@ func (c GazetteCatalog) Sourcebook(id string, by model.Day) (SourceBreakdown, bo
 	slices.SortFunc(out.Errata, func(a, b CorrectionLocation) int {
 		return cmp.Or(cmp.Compare(a.Published, b.Published), cmp.Compare(a.Sequence, b.Sequence),
 			cmp.Compare(a.Correction.Target, b.Correction.Target))
+	})
+	slices.SortFunc(out.Retractions, func(a, b RetractionLocation) int {
+		return cmp.Or(cmp.Compare(a.Published, b.Published), cmp.Compare(a.Sequence, b.Sequence),
+			cmp.Compare(a.Retraction.Target, b.Retraction.Target))
 	})
 	return out, true, nil
 }

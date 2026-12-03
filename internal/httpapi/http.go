@@ -27,6 +27,7 @@ func New(store *ledger.Store) http.Handler {
 	mux.HandleFunc("GET /v1/applicable", a.applicable)
 	mux.HandleFunc("POST /v1/compare", a.compare)
 	mux.HandleFunc("POST /v1/corrections/{notice}/impact", a.impact)
+	mux.HandleFunc("POST /v1/retractions/{notice}/impact", a.retractionImpact)
 	mux.HandleFunc("POST /v1/snapshots", a.snapshot)
 	a.researchRoutes(mux)
 	a.editorialRoutes(mux)
@@ -111,6 +112,17 @@ func (a api) impact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := reports.CorrectionImpact(a.ledger.Snapshot(), r.PathValue("notice"), request.Cases)
+	reply(w, http.StatusOK, result, err)
+}
+
+func (a api) retractionImpact(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		Cases []model.Query `json:"cases"`
+	}
+	if !read(w, r, &request) {
+		return
+	}
+	result, err := reports.RetractionImpact(a.ledger.Snapshot(), r.PathValue("notice"), request.Cases)
 	reply(w, http.StatusOK, result, err)
 }
 

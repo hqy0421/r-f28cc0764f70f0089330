@@ -92,5 +92,10 @@ func touches(notice model.Notice, q model.Query, current string) bool {
 			return true
 		}
 	}
+	for _, retraction := range notice.Retractions {
+		if retraction.Target == current {
+			return true
+		}
+	}
 	return false
 }

@@ -38,12 +38,29 @@ type Correction struct {
 	Text      string `json:"text"`
 }
 
+// Retraction withdraws one previously published correction. The correction is
+// identified by its publishing notice, its target version and the cited source
+// gazette, so a retraction can never silence a different, independent erratum.
+type Retraction struct {
+	Notice string `json:"notice"`
+	Target string `json:"target"`
+	Source string `json:"source"`
+}
+
+func (r Retraction) Validate() error {
+	if !Key(r.Notice) || !Key(r.Target) || !Key(r.Source) {
+		return Invalid("retraction requires notice, target and source keys")
+	}
+	return nil
+}
+
 type Notice struct {
 	ID          string       `json:"id"`
 	Title       string       `json:"title"`
 	Published   Day          `json:"published"`
 	Versions    []Version    `json:"versions,omitempty"`
 	Corrections []Correction `json:"corrections,omitempty"`
+	Retractions []Retraction `json:"retractions,omitempty"`
 }
 
 type Entry struct {

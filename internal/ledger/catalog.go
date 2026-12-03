@@ -25,6 +25,7 @@ type NoticeRow struct {
 	Sequence    uint64    `json:"sequence"`
 	Versions    int       `json:"versions"`
 	Corrections int       `json:"corrections"`
+	Retractions int       `json:"retractions"`
 	Clauses     []string  `json:"clauses"`
 	Scopes      []string  `json:"scopes"`
 }
@@ -50,12 +51,36 @@ type CorrectionLocation struct {
 	Sequence   uint64           `json:"sequence"`
 }
 
+type RetractionLocation struct {
+	Retraction model.Retraction `json:"retraction"`
+	Notice     string           `json:"notice"`
+	Published  model.Day        `json:"published"`
+	Sequence   uint64           `json:"sequence"`
+}
+
+// RetractionKey identifies one correction independently of its text: the
+// gazette that carried it, the version it targets and the source it cites.
+type RetractionKey struct {
+	Notice string
+	Target string
+	Source string
+}
+
+func keyFor(notice string, correction model.Correction) RetractionKey {
+	return RetractionKey{Notice: notice, Target: correction.Target, Source: correction.Source}
+}
+
+func keyOf(r model.Retraction) RetractionKey {
+	return RetractionKey{Notice: r.Notice, Target: r.Target, Source: r.Source}
+}
+
 type GazetteCatalog struct {
 	sequence    uint64
 	entries     []model.Entry
 	byID        map[string]model.Entry
 	versions    map[string]VersionLocation
 	corrections map[string][]CorrectionLocation
+	retractions map[RetractionKey][]RetractionLocation
 }
 
 func Catalog(s Snapshot) GazetteCatalog {
@@ -65,6 +90,7 @@ func Catalog(s Snapshot) GazetteCatalog {
 		byID:        make(map[string]model.Entry, len(s.Entries)),
 		versions:    make(map[string]VersionLocation),
 		corrections: make(map[string][]CorrectionLocation),
+		retractions: make(map[RetractionKey][]RetractionLocation),
 	}
 	for _, entry := range s.Entries {
 		n := entry.Notice
@@ -76,6 +102,11 @@ func Catalog(s Snapshot) GazetteCatalog {
 			records := c.corrections[correction.Target]
 			c.corrections[correction.Target] = append(records,
 				CorrectionLocation{correction, n.ID, n.Published, entry.Sequence})
+		}
+		for _, retraction := range n.Retractions {
+			key := keyOf(retraction)
+			c.retractions[key] = append(c.retractions[key],
+				RetractionLocation{retraction, n.ID, n.Published, entry.Sequence})
 		}
 	}
 	return c
@@ -93,6 +124,26 @@ func (c GazetteCatalog) Version(id string) (VersionLocation, bool) {
 
 func (c GazetteCatalog) Corrections(id string) []CorrectionLocation {
 	return slices.Clone(c.corrections[id])
+}
+
+// Retractions returns every withdrawal recorded for one correction.
+func (c GazetteCatalog) Retractions(key RetractionKey) []RetractionLocation {
+	return slices.Clone(c.retractions[key])
+}
+
+// Retracted reports the withdrawal that hides the correction at the given
+// location, or false when the correction is still in force.
+func (c GazetteCatalog) Retracted(row CorrectionLocation) (RetractionLocation, bool) {
+	for _, retraction := range c.retractions[keyFor(row.Notice, row.Correction)] {
+		return retraction, true
+	}
+	return RetractionLocation{}, false
+}
+
+// HasRetraction reports whether any withdrawal names this correction.
+func (c GazetteCatalog) HasRetraction(key RetractionKey) bool {
+	_, ok := c.retractions[key]
+	return ok
 }
 
 func (c GazetteCatalog) VersionsFor(clause string) []VersionLocation {
@@ -120,9 +171,9 @@ func (f NoticeFilter) validate(sequence uint64) error {
 		return model.Invalid("unknown scope filter")
 	}
 	switch f.Kind {
-	case "", "version", "correction":
+	case "", "version", "correction", "retraction":
 	default:
-		return model.Invalid("notice kind must be version or correction")
+		return model.Invalid("notice kind must be version, correction or retraction")
 	}
 	if f.Limit < 0 || f.Limit > 100 {
 		return model.Invalid("notice page size must be at most 100")
@@ -168,7 +219,9 @@ func (c GazetteCatalog) describe(entry model.Entry, filter NoticeFilter, terms [
 	if !filter.Published.Includes(n.Published) {
 		return NoticeRow{}, false
 	}
-	if filter.Kind == "version" && len(n.Versions) == 0 || filter.Kind == "correction" && len(n.Corrections) == 0 {
+	if filter.Kind == "version" && len(n.Versions) == 0 ||
+		filter.Kind == "correction" && len(n.Corrections) == 0 ||
+		filter.Kind == "retraction" && len(n.Retractions) == 0 {
 		return NoticeRow{}, false
 	}
 	clauses, scopes := make(map[string]bool), make(map[string]bool)
@@ -180,14 +233,21 @@ func (c GazetteCatalog) describe(entry model.Entry, filter NoticeFilter, terms [
 			matchingEntities = true
 		}
 	}
-	if filter.Kind != "correction" {
+	if filter.Kind != "correction" && filter.Kind != "retraction" {
 		for _, version := range n.Versions {
 			record(version)
 		}
 	}
-	if filter.Kind != "version" {
+	if filter.Kind != "version" && filter.Kind != "retraction" {
 		for _, correction := range n.Corrections {
 			if version, ok := c.versions[correction.Target]; ok {
+				record(version.Version)
+			}
+		}
+	}
+	if filter.Kind != "version" && filter.Kind != "correction" {
+		for _, retraction := range n.Retractions {
+			if version, ok := c.versions[retraction.Target]; ok {
 				record(version.Version)
 			}
 		}
@@ -197,7 +257,7 @@ func (c GazetteCatalog) describe(entry model.Entry, filter NoticeFilter, terms [
 	}
 	row := NoticeRow{
 		ID: n.ID, Title: n.Title, Published: n.Published, Sequence: entry.Sequence,
-		Versions: len(n.Versions), Corrections: len(n.Corrections),
+		Versions: len(n.Versions), Corrections: len(n.Corrections), Retractions: len(n.Retractions),
 		Clauses: sortedKeys(clauses), Scopes: sortedKeys(scopes),
 	}
 	text := strings.ToLower(n.ID + " " + n.Title + " " + strings.Join(row.Clauses, " "))

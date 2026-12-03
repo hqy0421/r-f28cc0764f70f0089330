@@ -61,13 +61,30 @@ type Impact struct {
 }
 
 // CorrectionImpact isolates the selected publication by evaluating its adjacent
-// ledger prefixes using the same case facts and knowledge deadline.
+// ledger prefixes using the same case facts and knowledge deadline. A case with
+// an empty change list is reported as well, so reviewers can see which matters
+// the gazette leaves untouched.
 func CorrectionImpact(snapshot ledger.Snapshot, notice string, cases []model.Query) (Impact, error) {
+	return publicationImpact(snapshot, notice, cases, true)
+}
+
+// RetractionImpact isolates a withdrawal notice the same way, showing which
+// cases fall back to an earlier erratum or the original text and which do not
+// change at all.
+func RetractionImpact(snapshot ledger.Snapshot, notice string, cases []model.Query) (Impact, error) {
+	return publicationImpact(snapshot, notice, cases, false)
+}
+
+func publicationImpact(snapshot ledger.Snapshot, notice string, cases []model.Query, correction bool) (Impact, error) {
 	if len(cases) < 1 || len(cases) > 100 {
 		return Impact{}, model.Invalid("supply between 1 and 100 cases")
 	}
 	for _, e := range snapshot.Entries {
-		if e.Notice.ID != notice || len(e.Notice.Corrections) == 0 {
+		if e.Notice.ID != notice {
+			continue
+		}
+		if (correction && len(e.Notice.Corrections) == 0) ||
+			(!correction && len(e.Notice.Retractions) == 0) {
 			continue
 		}
 		before, err := snapshot.Prefix(e.Sequence - 1)
@@ -92,7 +109,10 @@ func CorrectionImpact(snapshot ledger.Snapshot, notice string, cases []model.Que
 		}
 		return result, nil
 	}
-	return Impact{}, model.Invalid("unknown correction notice %q", notice)
+	if correction {
+		return Impact{}, model.Invalid("unknown correction notice %q", notice)
+	}
+	return Impact{}, model.Invalid("unknown retraction notice %q", notice)
 }
 
 type Edge struct {
