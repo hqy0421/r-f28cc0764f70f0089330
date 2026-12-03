@@ -1,0 +1,28 @@
+[
+  {
+    "id": "union-gazette-001",
+    "title": "Union pilot waterway standard",
+    "published": "2025-01-06",
+    "versions": [
+      {"id": "water-1", "clause": "waterway-notice", "scope": "union", "takes_effect": "2025-02-01", "text": "Give seven days' notice before closing a pilot waterway.", "references": ["posted-hours"]},
+      {"id": "hours-1", "clause": "posted-hours", "scope": "union", "takes_effect": "2025-02-01", "text": "Post work hours at the public landing.", "references": ["landing-map"]},
+      {"id": "map-1", "clause": "landing-map", "scope": "union", "takes_effect": "2025-02-01", "text": "Use the synthetic public landing map.", "references": ["posted-hours", "temporary-marker"]}
+    ]
+  },
+  {
+    "id": "harbor-gazette-008",
+    "title": "Harbor navigation notice",
+    "published": "2025-03-12",
+    "versions": [
+      {"id": "water-2", "clause": "waterway-notice", "scope": "harbor", "takes_effect": "2025-04-01", "replaces": "water-1", "transition": {"filed_before": "2025-04-01", "retain_until": "2025-06-01"}, "text": "Give three days' notice before closing a pilot waterway.", "references": ["posted-hours"]}
+    ]
+  },
+  {
+    "id": "harbor-erratum-009",
+    "title": "Correction to Harbor navigation notice",
+    "published": "2025-05-12",
+    "corrections": [
+      {"target": "water-2", "source": "harbor-gazette-008", "applies_on": "2025-04-01", "text": "Give five days' notice before closing a pilot waterway."}
+    ]
+  }
+]
